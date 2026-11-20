@@ -206,6 +206,11 @@ cmake --build build --target Waves2AMR_padding_tests -j4
 ./build/unit_tests/Waves2AMR_padding_tests
 ```
 
+For CUDA validation, configure a separate build directory with
+`-DWAVES2AMR_ENABLE_CUDA=ON`, then build the same target. The
+`cubic_interpolation` and `velocity_stream` CTest entries exercise the
+device-side elevation gather and streamed velocity kernels.
+
 Measure reconstruction speed and accounted memory separately from solver costs:
 
 ```sh

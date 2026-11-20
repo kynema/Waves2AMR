@@ -133,7 +133,7 @@ TEST(CubicInterpolation, NonuniformVerticalAndTensorPolynomialReproduction)
     polynomial_fields(10, 6, false, true);
 }
 
-TEST(CubicInterpolation, ElevationPolynomialBoundariesAndGhosts)
+void check_elevation_polynomial_boundaries_and_ghosts()
 {
     for (int ny : {1, 7}) {
         const int nx = 8;
@@ -172,6 +172,11 @@ TEST(CubicInterpolation, ElevationPolynomialBoundariesAndGhosts)
         }
         EXPECT_LT(field.norm0(0, 1), 2e-12);
     }
+}
+
+TEST(CubicInterpolation, ElevationPolynomialBoundariesAndGhosts)
+{
+    check_elevation_polynomial_boundaries_and_ghosts();
 }
 
 double fourier_error(int size, Interpolation method)
@@ -215,7 +220,21 @@ TEST(CubicInterpolation, PeriodicObliqueWaveFourthOrderConvergence)
     EXPECT_LT(fine, linear * .05);
 }
 
-TEST(CubicInterpolation, SmallHeightSetsReduceOrderAndPreserveExtrapolation)
+void fill_constant_velocity_plane(
+    amrex::Gpu::DeviceVector<amrex::Real>& u,
+    amrex::Gpu::DeviceVector<amrex::Real>& v,
+    amrex::Gpu::DeviceVector<amrex::Real>& w,
+    amrex::Real value)
+{
+    auto* up = u.data();
+    auto* vp = v.data();
+    auto* wp = w.data();
+    amrex::ParallelFor(static_cast<int>(u.size()), [=] AMREX_GPU_DEVICE(int n) {
+        up[n] = vp[n] = wp[n] = value;
+    });
+}
+
+void check_small_height_sets()
 {
     for (int count : {2, 3, 4}) {
         amrex::Vector<amrex::Real> heights{3., 1., -2., -4.};
@@ -230,12 +249,8 @@ TEST(CubicInterpolation, SmallHeightSetsReduceOrderAndPreserveExtrapolation)
         interp_to_mfab::stream_velocity_to_field(
             4, 1, 1., 0., 0., 0., true, indices, heights, {&field}, {plo}, {dx},
             [&](int h, auto& u, auto& v, auto& w) {
-                const double value = std::pow(heights[h], count - 1);
-                for (auto* component : {&u, &v, &w}) {
-                    auto* values = component->data();
-                    amrex::ParallelFor(
-                        4, [=] AMREX_GPU_DEVICE(int n) { values[n] = value; });
-                }
+                fill_constant_velocity_plane(
+                    u, v, w, std::pow(heights[h], count - 1));
             });
         std::vector<amrex::Real> expected(10);
         for (int k = 0; k < 10; ++k) {
@@ -268,6 +283,11 @@ TEST(CubicInterpolation, SmallHeightSetsReduceOrderAndPreserveExtrapolation)
     }
 }
 
+TEST(CubicInterpolation, SmallHeightSetsReduceOrderAndPreserveExtrapolation)
+{
+    check_small_height_sets();
+}
+
 double vertical_error(double scale, Interpolation method)
 {
     amrex::Vector<amrex::Real> heights{1., .6, .1, -.5, -1.};
@@ -280,12 +300,7 @@ double vertical_error(double scale, Interpolation method)
         4, 1, 1., 0., 0., 0., true, {0, 1, 2, 3, 4}, heights, {&field},
         {{{0., 0., z - .005}}}, {{{1., 1., .01}}},
         [&](int h, auto& u, auto& v, auto& w) {
-            const auto value = std::exp(heights[h]);
-            for (auto* component : {&u, &v, &w}) {
-                auto* values = component->data();
-                amrex::ParallelFor(
-                    4, [=] AMREX_GPU_DEVICE(int n) { values[n] = value; });
-            }
+            fill_constant_velocity_plane(u, v, w, std::exp(heights[h]));
         },
         {}, method);
     return std::abs(field.max(0) - std::exp(z));

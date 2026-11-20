@@ -525,6 +525,35 @@ void interp_to_mfab::interp_velocity_to_field(
     }
 }
 
+namespace {
+
+// Keep the device launch outside the generic reader callback for nvcc.
+void gather_elevation_samples(
+    int nx,
+    const amrex::Gpu::DeviceVector<amrex::Real>& eta,
+    const std::vector<int>& xs,
+    const std::vector<int>& ys,
+    amrex::Gpu::DeviceVector<amrex::Real>& output)
+{
+    amrex::Gpu::DeviceVector<int> xd(xs.size()), yd(ys.size());
+    amrex::Gpu::copy(
+        amrex::Gpu::hostToDevice, xs.begin(), xs.end(), xd.begin());
+    amrex::Gpu::copy(
+        amrex::Gpu::hostToDevice, ys.begin(), ys.end(), yd.begin());
+    const auto* xp = xd.data();
+    const auto* yp = yd.data();
+    const auto* input = eta.data();
+    auto* values = output.data();
+    const int width = xs.size();
+    amrex::ParallelFor(
+        static_cast<int>(output.size()), [=] AMREX_GPU_DEVICE(int n) {
+            values[n] = input[xp[n % width] + yp[n / width] * nx];
+        });
+    amrex::Gpu::streamSynchronize();
+}
+
+} // namespace
+
 // Loop through and populate the vector of multifabs with levelset data
 void interp_to_mfab::interp_eta_to_levelset_multifab(
     const int spd_nx,
@@ -546,23 +575,7 @@ void interp_to_mfab::interp_eta_to_levelset_multifab(
             spd_nx, spd_ny, spd_dx, spd_dy, spd_xlo, spd_ylo, zsl, is_periodic,
             {&lsfab}, {problo}, {dx},
             [&](const auto& xs, const auto& ys, auto& output) {
-                amrex::Gpu::DeviceVector<int> xd(xs.size()), yd(ys.size());
-                amrex::Gpu::copy(
-                    amrex::Gpu::hostToDevice, xs.begin(), xs.end(), xd.begin());
-                amrex::Gpu::copy(
-                    amrex::Gpu::hostToDevice, ys.begin(), ys.end(), yd.begin());
-                const auto* xp = xd.data();
-                const auto* yp = yd.data();
-                const auto* input = etavec.data();
-                auto* values = output.data();
-                const int width = xs.size();
-                amrex::ParallelFor(
-                    static_cast<int>(output.size()),
-                    [=] AMREX_GPU_DEVICE(int n) {
-                        values[n] =
-                            input[xp[n % width] + yp[n / width] * spd_nx];
-                    });
-                amrex::Gpu::streamSynchronize();
+                gather_elevation_samples(spd_nx, etavec, xs, ys, output);
             },
             interpolation);
         return;

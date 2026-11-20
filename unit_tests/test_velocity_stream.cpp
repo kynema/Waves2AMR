@@ -228,6 +228,19 @@ TEST(VelocityStream, LocalElevationMatchesGlobalPlane)
     }
 }
 
+void fill_unit_velocity_plane(
+    amrex::Gpu::DeviceVector<amrex::Real>& u,
+    amrex::Gpu::DeviceVector<amrex::Real>& v,
+    amrex::Gpu::DeviceVector<amrex::Real>& w)
+{
+    auto* up = u.data();
+    auto* vp = v.data();
+    auto* wp = w.data();
+    amrex::ParallelFor(static_cast<int>(u.size()), [=] AMREX_GPU_DEVICE(int n) {
+        up[n] = vp[n] = wp[n] = 1.;
+    });
+}
+
 TEST(VelocityStream, ScratchMemoryDoesNotGrowWithHeightCount)
 {
     const amrex::Box box(amrex::IntVect(0), amrex::IntVect(3, 3, 3));
@@ -248,11 +261,7 @@ TEST(VelocityStream, ScratchMemoryDoesNotGrowWithHeightCount)
             {{{0., 0., 0.}}}, {{{1., 1., 1.}}},
             [&](int, auto& u, auto& v, auto& w) {
                 ++calls;
-                for (auto* values : {&u, &v, &w}) {
-                    auto* ptr = values->data();
-                    amrex::ParallelFor(
-                        32 * 32, [=] AMREX_GPU_DEVICE(int n) { ptr[n] = 1.; });
-                }
+                fill_unit_velocity_plane(u, v, w);
             });
         const auto total = memory.plane_bytes + memory.stencil_bytes;
         if (bytes != 0) {
