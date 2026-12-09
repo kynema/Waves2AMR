@@ -17,3 +17,10 @@ untouched. `metadata()` and `initialize(metadata, is_ocean)` support metadata-on
 readers on non-I/O ranks. Kynema-SGF reads only on its I/O rank, broadcasts compact
 modes to all ranks and caches the distributed timestep. Its field exchanges
 are unchanged.
+
+## NWT reconstruction
+
+When alternating `NwtReconstruction::evaluate` and `velocity` on the same
+footprint, include `velocity_scratch_bytes(xs.size() * ys.size())` and any
+caller-owned velocity buffers in the elevation reservation. This permits plan
+reuse while accounting for the velocity working set.

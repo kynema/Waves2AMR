@@ -21,6 +21,20 @@ void check_indices(const std::vector<int>& indices, int size)
             throw std::invalid_argument(
                 "Waves2AMR: invalid NWT sample indices");
 }
+
+std::size_t checked_product(std::size_t a, std::size_t b)
+{
+    if (b && a > std::numeric_limits<std::size_t>::max() / b)
+        throw std::overflow_error("Waves2AMR: NWT scratch size overflow");
+    return a * b;
+}
+
+std::size_t checked_sum(std::size_t a, std::size_t b)
+{
+    if (a > std::numeric_limits<std::size_t>::max() - b)
+        throw std::overflow_error("Waves2AMR: NWT scratch size overflow");
+    return a + b;
+}
 } // namespace
 
 std::array<int, 2> modes_hosgrid::nwt_fft_dimensions(
@@ -111,6 +125,16 @@ modes_hosgrid::NwtReconstruction::NwtReconstruction(
 {}
 modes_hosgrid::NwtReconstruction::~NwtReconstruction() = default;
 
+std::size_t modes_hosgrid::NwtReconstruction::velocity_scratch_bytes(
+    std::size_t sample_count) const
+{
+    const auto count = checked_product(impl->sy, impl->sx);
+    const auto arrays = checked_sum(
+        checked_product(3, count), checked_product(2, sample_count));
+    return checked_product(
+        checked_sum(arrays, checked_product(3, impl->sy)), sizeof(double));
+}
+
 std::vector<double> modes_hosgrid::NwtReconstruction::evaluate(
     const std::vector<double>& modes,
     bool cos_y,
@@ -184,11 +208,11 @@ std::array<std::vector<double>, 3> modes_hosgrid::NwtReconstruction::velocity(
     check_indices(xs, d.nx);
     check_indices(ys, d.ny);
     if (xs.empty() || ys.empty()) return {};
-    const auto samples = xs.size() * ys.size();
+    const auto samples = checked_product(xs.size(), ys.size());
     // Include all three depth arrays, the other two returned components and
     // wavemaker coefficients. Evaluate accounts the wavemaker FFT scratch
     // and the shared FFT's own result.
-    const auto extra = (3 * count + 2 * samples + 3 * d.sy) * sizeof(double);
+    const auto extra = velocity_scratch_bytes(samples);
     if (reserved_bytes > d.options.scratch_bytes ||
         extra > d.options.scratch_bytes - reserved_bytes)
         throw std::runtime_error(

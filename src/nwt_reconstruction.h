@@ -31,6 +31,10 @@ public:
         const std::vector<int>& ys,
         std::size_t reserved_bytes = 0);
 
+    // Additional scratch reserved by velocity(), beyond its reserved_bytes
+    // argument and the shared evaluate() overhead.
+    std::size_t velocity_scratch_bytes(std::size_t sample_count) const;
+
     std::array<std::vector<double>, 3> velocity(
         double xlen,
         double ylen,
