@@ -102,6 +102,12 @@ Automatic selection times these available methods; it does not compare
 against the legacy DCT/DST implementation. No direct Fourier evaluation at
 solver coordinates is introduced.
 
+When alternating `evaluate` and `velocity` on the same local footprint,
+add `velocity_scratch_bytes(xs.size() * ys.size())` to `evaluate`'s
+reservation (along with any caller-owned velocity buffers). This reserves
+the velocity working set for both operations so they can reuse the same FFT
+plan without exceeding the scratch budget.
+
 `velocity` applies the original NWT depth factors and dimensionalization,
 including the NWT coefficient cap of 3 (not Ocean's different caps). It also
 retains the additional wavemaker modes. Their nonperiodic x dependence is

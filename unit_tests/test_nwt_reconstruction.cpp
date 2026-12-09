@@ -3,6 +3,7 @@
 #include "interp_to_mfab.h"
 #include "gtest/gtest.h"
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 
@@ -156,6 +157,47 @@ TEST(NwtReconstruction, BudgetIndicesAndPlanner)
     EXPECT_TRUE(fft.evaluate(modes, true, true, {}, {}).empty());
     EXPECT_THROW(fft.evaluate({}, true, true, {0}, {0}), std::invalid_argument);
     EXPECT_EQ(modes, std::vector<double>(5 * 9, .1));
+}
+
+TEST(NwtReconstruction, VelocityReservationMatchesElevationAndBudget)
+{
+    const std::vector<double> modes(5 * 9, .1);
+    const std::vector<int> xs{0, 3, 32}, ys{0, 4, 16};
+    constexpr std::size_t device_reservation = 512;
+    NwtReconstruction fft(5, 9, 17, 33, {"full"});
+    const auto reserved =
+        device_reservation + fft.velocity_scratch_bytes(xs.size() * ys.size());
+    const auto elevation = fft.evaluate(modes, true, true, xs, ys, reserved);
+    const auto budget = fft.stats().scratch_bytes;
+    const auto velocity = fft.velocity(
+        8., 4., -.5, 0., 1., 1., modes, modes, modes, {}, xs, ys,
+        device_reservation);
+    EXPECT_EQ(fft.stats().selections, 1);
+    EXPECT_EQ(fft.stats().scratch_bytes, budget);
+    EXPECT_EQ(elevation, fft.evaluate(modes, true, true, xs, ys, reserved));
+    EXPECT_EQ(fft.stats().selections, 1);
+    EXPECT_EQ(velocity[0].size(), xs.size() * ys.size());
+
+    NwtReconstruction exact(5, 9, 17, 33, {"full", budget});
+    EXPECT_EQ(elevation, exact.evaluate(modes, true, true, xs, ys, reserved));
+    EXPECT_EQ(
+        velocity, exact.velocity(
+                      8., 4., -.5, 0., 1., 1., modes, modes, modes, {}, xs, ys,
+                      device_reservation));
+    EXPECT_EQ(exact.stats().selections, 1);
+
+    NwtReconstruction limited(5, 9, 17, 33, {"full", budget - 1});
+    EXPECT_THROW(
+        limited.evaluate(modes, true, true, xs, ys, reserved),
+        std::runtime_error);
+    EXPECT_THROW(
+        limited.velocity(
+            8., 4., -.5, 0., 1., 1., modes, modes, modes, {}, xs, ys,
+            device_reservation),
+        std::runtime_error);
+    EXPECT_THROW(
+        fft.velocity_scratch_bytes(std::numeric_limits<std::size_t>::max()),
+        std::overflow_error);
 }
 
 TEST(NwtReconstruction, WavemakerAtNewPaddedNodes)
